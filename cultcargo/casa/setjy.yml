@@ -33,7 +33,9 @@ cabs:
                 info: Will create if necessary and use the MODEL_DATA (default true)
             fluxdensity:
                 info: Specified flux density in Jy [I,Q,U,V]; (default -1 will lookup values)
-                dtype: Union[int, List[int], List[float]]
+                # floats first: pydantic 1.x tries the Union members in order and coerces with int(), so a List[int]
+                # member ahead of List[float] truncated every flux density (16.53 -> 16)
+                dtype: Union[List[float], float]
             spix:
                 info: Spectral index (including higher terms) of I fluxdensity (default 0.0)
                 dtype: Union[float, List[float]]
