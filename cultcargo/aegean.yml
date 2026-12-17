@@ -1,0 +1,193 @@
+_include:
+  - genesis/cult-cargo-base.yml
+
+cabs:
+  aegean.bane:
+    info: "BANE: background and noise maps of an image, as Aegean's input (https://github.com/PaulHancock/Aegean)"
+
+    image:
+      _use: vars.cult-cargo.images
+      name: aegean
+
+    command: BANE
+
+    inputs:
+      image:
+        dtype: File
+        required: true
+        policies:
+          positional: true
+      grid:
+        info: "The [x,y] size of the grid, in pixels. Default is about 4x the beam size, squared"
+        dtype: List[int]
+        policies:
+          repeat: list
+      box:
+        info: "The [x,y] size of the box the rms and background are computed over, in pixels. Default 5x grid"
+        dtype: List[int]
+        policies:
+          repeat: list
+      cores:
+        info: "Number of cores. NOTE: this does not bind BLAS threads -- set OMP_NUM_THREADS,
+          OPENBLAS_NUM_THREADS, MKL_NUM_THREADS and NUMEXPR_NUM_THREADS as well, or BANE takes the whole node"
+        dtype: int
+      stripes:
+        info: "Number of slices to divide the image into"
+        dtype: int
+      slice:
+        info: "For a cube, the array index of the image to process"
+        dtype: int
+      nomask:
+        info: "Do not mask the output array (default is to mask)"
+        dtype: bool
+      noclobber:
+        info: "Do not run if the output files already exist (default is to run and overwrite)"
+        dtype: bool
+      compress:
+        info: "Produce a compressed output file"
+        dtype: bool
+      out:
+        info: "Basename for the outputs: BANE writes <out>_bkg.fits and <out>_rms.fits.
+          Default is <image name without extension>, i.e. beside the input image -- which
+          fails when the input folder is mounted read-only, so a recipe should set this"
+        dtype: str
+
+    outputs:
+      bkg:
+        info: "The background map BANE wrote"
+        dtype: File
+        implicit: =IFSET(current.out, current.out, STRIPEXT(current.image)) + '_bkg.fits'
+      rms:
+        info: "The noise map BANE wrote"
+        dtype: File
+        implicit: =IFSET(current.out, current.out, STRIPEXT(current.image)) + '_rms.fits'
+
+  aegean.find:
+    info: "Aegean compact source finder: one row per fitted component (https://github.com/PaulHancock/Aegean)"
+
+    image:
+      _use: vars.cult-cargo.images
+      name: aegean
+
+    command: aegean
+
+    inputs:
+      image:
+        dtype: File
+        required: true
+        policies:
+          positional: true
+      # --- input maps ---
+      background:
+        info: "Background map, from BANE (aegean.bane's bkg output) or from aegean --save"
+        dtype: File
+      noise:
+        info: "Noise (rms) map, from BANE (aegean.bane's rms output) or from aegean --save"
+        dtype: File
+      psf:
+        info: "A FITS file giving the local PSF"
+        dtype: File
+      autoload:
+        info: "Find the background, noise, region and psf files from the image name instead of
+          being given them. Not used together with background/noise"
+        dtype: bool
+      forcerms:
+        info: "Assume one image noise value instead of a noise map"
+        dtype: float
+      forcebkg:
+        info: "Assume one background value instead of a background map"
+        dtype: float
+      hdu:
+        info: "HDU index (0-based) for a file with several images in extensions"
+        dtype: int
+      slice:
+        info: "For a cube, the array index of the image to process"
+        dtype: int
+      beam:
+        info: "Beam as 'major minor pa', all in DEGREES. Default is to read the FITS header.
+          Needed when the header has no beam, e.g. a DDFacet mosaic"
+        dtype: List[float]
+        policies:
+          repeat: list
+      # --- finding and fitting ---
+      seedclip:
+        info: "Clipping value in sigma for seeding islands (the peak threshold)"
+        dtype: float
+        default: 5.0
+      floodclip:
+        info: "Clipping value in sigma for growing islands"
+        dtype: float
+        default: 4.0
+      maxsummits:
+        info: "If an island has more summits than this, only estimate it, do not fit. Default no limit"
+        dtype: int
+      island:
+        info: "Also compute the island flux, not only the individual components"
+        dtype: bool
+      negative:
+        info: "Report sources with negative fluxes. Run on the same image, this gives the
+          false-positive rate directly"
+        dtype: bool
+      nopositive:
+        info: "Do not report sources with positive fluxes"
+        dtype: bool
+      region:
+        info: "MIMAS region file (.mim) restricting where to search"
+        dtype: File
+      nocov:
+        info: "Do not use the covariance of the data when fitting"
+        dtype: bool
+      cores:
+        info: "Number of CPU cores. The same BLAS thread warning as aegean.bane applies"
+        dtype: int
+      progress:
+        info: "Show a progress bar as islands are fitted"
+        dtype: bool
+      # --- priorized fitting ---
+      priorized:
+        info: "Priorized fitting level 1-3: 1 fits flux, 2 flux and position, 3 flux, position
+          and shape. NOTE: observed to segfault after 1h50m on 8697 sources at 14553^2 (MaxRSS
+          102 GB of 150), so check memory before using it on a large mosaic"
+        dtype: int
+        choices: [1, 2, 3]
+      input:
+        info: "With priorized: catalogue of positions to measure fluxes at"
+        dtype: File
+      catpsf:
+        info: "With priorized: a psf map for the input catalogue, so sources are resized
+          correctly when the catalogue and image psfs differ"
+        dtype: File
+      ratio:
+        info: "With priorized: ratio of synthesised beam sizes (image psf / input catalog psf)"
+        dtype: float
+      noregroup:
+        info: "With priorized: do not regroup islands before fitting"
+        dtype: bool
+      regroup-eps:
+        info: "With priorized: size in arcminutes used to regroup nearby components so they are
+          solved for together"
+        dtype: float
+      # --- output shaping ---
+      colprefix:
+        info: "Prefix every column name with '<prefix>_'"
+        dtype: str
+      blankout:
+        info: "Write a blanked output image. Only works with cores=1"
+        dtype: bool
+      table:
+        info: "Additional table outputs, comma-separated, format taken from each extension
+          (.fits, .csv, .vot, ...). Aegean APPENDS a type suffix to each name, so
+          --table out.csv writes out_comp.csv"
+        dtype: str
+
+    outputs:
+      out:
+        info: "Destination of the Aegean catalogue itself. Default: no output, so give this or table"
+        dtype: File
+        required: false
+      comp:
+        info: "The component table: one row per fitted Gaussian, so its fitted position IS the
+          peak -- unlike a PyBDSF source, which may group several Gaussians and whose centroid
+          can therefore fall off the emission"
+        dtype: File
+        implicit: =IFSET(current.table, STRIPEXT(current.table) + '_comp' + EXTENSION(current.table), UNSET)
